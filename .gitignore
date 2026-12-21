@@ -221,3 +221,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# Local application data
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# Local knowledge files
+data/knowledge/
+
+# Backup files
+*.backup
+*.bak
+
+# Temporary notebooks
+test.ipynb
+
+# Application logs
+logs/
+*.log

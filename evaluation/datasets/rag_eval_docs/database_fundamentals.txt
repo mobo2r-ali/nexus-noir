@@ -1,0 +1,15 @@
+Database Fundamentals
+
+A database is an organized collection of data that can be stored, managed, and retrieved efficiently. A relational database organizes information into tables containing rows and columns. Each table represents an entity or a relationship.
+
+SQL stands for Structured Query Language. It is used to define, query, and manipulate data in relational databases. SELECT retrieves data, INSERT adds new records, UPDATE modifies existing records, and DELETE removes records.
+
+A primary key uniquely identifies each row in a database table. A primary key must contain unique values and cannot be NULL. A foreign key is a column or group of columns that references a key in another table and helps maintain referential integrity.
+
+Database normalization organizes data to reduce unnecessary duplication and prevent update anomalies. First Normal Form requires atomic column values and no repeating groups. Higher normal forms address additional types of data dependency.
+
+A database transaction is a logical unit of work that should be completed reliably. ACID represents Atomicity, Consistency, Isolation, and Durability. Atomicity means all operations in a transaction succeed or none of them are applied. Consistency preserves database rules, Isolation separates concurrent transactions, and Durability ensures committed changes persist.
+
+SQLite is a lightweight relational database engine that stores an entire database in a single file. It does not require a separate database server. SQLite supports SQL transactions, indexes, constraints, and foreign keys.
+
+An index is a data structure that can improve the speed of database queries. However, indexes require additional storage and can make INSERT, UPDATE, and DELETE operations slower because the index must also be maintained.

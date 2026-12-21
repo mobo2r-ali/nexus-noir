@@ -1,0 +1,19 @@
+Retrieval-Augmented Generation Fundamentals
+
+Retrieval-Augmented Generation, commonly called RAG, is an architecture that combines information retrieval with text generation. Instead of relying only on information stored in a language model's parameters, a RAG system retrieves relevant external documents and provides their content as context for generating an answer.
+
+An embedding is a numerical representation of text in a high-dimensional vector space. Texts with similar meanings are often represented by vectors that are close to each other. Embedding models transform queries and document chunks into vectors that can be compared mathematically.
+
+Document chunking divides long documents into smaller text segments. Each chunk can be embedded and retrieved independently. Chunk size and chunk overlap influence retrieval quality. Very large chunks may contain irrelevant information, while very small chunks may lose important context.
+
+Vector search retrieves documents by comparing their embedding vectors with the embedding of a user query. Cosine similarity measures the cosine of the angle between two nonzero vectors. Its value ranges from minus one to one, and higher values indicate greater directional similarity.
+
+A retriever converts a user query into an embedding, searches the vector database, and returns the most relevant chunks. The top-k parameter controls how many results are returned. A similarity threshold can exclude results whose similarity scores are too low.
+
+A language model receives the original user question together with the retrieved context. It uses this information to generate a response grounded in the retrieved documents. Source attribution identifies which documents contributed information to the generated answer.
+
+RAG evaluation measures retrieval quality using metrics such as Precision at K, Recall at K, Mean Reciprocal Rank, and Normalized Discounted Cumulative Gain. Precision at K measures the proportion of retrieved results that are relevant. Recall at K measures the proportion of all relevant items that were retrieved.
+
+Mean Reciprocal Rank evaluates the position of the first relevant result across queries. Normalized Discounted Cumulative Gain considers both relevance and ranking position, giving higher importance to relevant results appearing near the top.
+
+A RAG system can fail when relevant documents are missing, chunk boundaries separate important context, embeddings do not represent the query accurately, or the retriever returns irrelevant content. Retrieval evaluation helps identify these problems before assessing the quality of generated answers.

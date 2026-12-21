@@ -1,0 +1,13 @@
+Machine Learning Fundamentals
+
+Machine Learning is a branch of Artificial Intelligence that enables computer systems to learn patterns from data and make predictions or decisions without being explicitly programmed for every task. Machine learning models improve their performance by learning from examples.
+
+Supervised learning uses labeled training data. Each training example contains input features and a known target value. Classification predicts discrete categories, while regression predicts continuous numerical values. Examples include spam detection and house price prediction.
+
+Unsupervised learning works with data that does not contain predefined labels. Clustering groups similar data points together, while dimensionality reduction represents data using fewer features. These methods are useful for discovering hidden structures in datasets.
+
+A training dataset is used to fit a machine learning model. A validation dataset helps select model settings and tune hyperparameters. A test dataset evaluates the final model on data that was not used during training or model selection.
+
+Overfitting occurs when a model learns the training data too closely, including noise and irrelevant details. Such a model may perform well on training data but poorly on unseen data. Regularization, cross-validation, and collecting more representative training data can help reduce overfitting.
+
+Model evaluation depends on the task. Accuracy measures the proportion of correct predictions in classification. Precision measures how many predicted positive cases are actually positive. Recall measures how many actual positive cases are correctly identified. Mean squared error is commonly used to evaluate regression predictions.
