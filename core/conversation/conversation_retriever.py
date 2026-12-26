@@ -2,6 +2,7 @@
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from core.dialogue import normalize_search_text
 from database.repositories.message_repo import (
     list_messages_for_retrieval,
 )
@@ -116,7 +117,7 @@ class ConversationRetriever:
         ]
 
         vectorizer = TfidfVectorizer(
-            lowercase=True,
+            preprocessor=normalize_search_text,
             analyzer="word",
             ngram_range=(1, 2),
             token_pattern=r"(?u)\b\w+\b",
@@ -143,7 +144,7 @@ class ConversationRetriever:
         ):
             similarity = float(similarity)
 
-            if similarity < min_score:
+            if similarity <= 0 or similarity < min_score:
                 continue
 
             result = dict(message)

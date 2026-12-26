@@ -45,11 +45,19 @@ def get_conversation(
         return dict(row) if row else None
 
 
+def count_conversations(archived=False, db_path=None):
+    with database_connection(db_path) as connection:
+        return connection.execute(
+            "SELECT COUNT(*) FROM conversations WHERE is_archived = ?", (int(archived),)
+        ).fetchone()[0]
+
+
 def list_conversations(
     include_archived: bool = False,
     limit: int = 50,
     offset: int = 0,
     db_path=None,
+    archived_only: bool = False,
 ) -> list[dict]:
     """Return conversations ordered by latest activity."""
 
@@ -61,7 +69,9 @@ def list_conversations(
         FROM conversations
     """
 
-    if not include_archived:
+    if archived_only:
+        query += " WHERE is_archived = 1"
+    elif not include_archived:
         query += " WHERE is_archived = 0"
 
     query += """

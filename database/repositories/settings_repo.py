@@ -1,12 +1,13 @@
 
 import json
 
+from config import MODEL_MAX_TOKENS, MODEL_TEMPERATURE, OLLAMA_MODEL
 from database.connection import database_connection
 
 DEFAULT_SETTINGS = {
-    "model_name": "qwen3.5:0.8b",
-    "temperature": 0.7,
-    "max_tokens": 2048,
+    "model_name": OLLAMA_MODEL,
+    "temperature": MODEL_TEMPERATURE,
+    "max_tokens": MODEL_MAX_TOKENS,
     "memory_enabled": True,
     "cross_chat_context_enabled": True,
     "knowledge_enabled": True,
@@ -44,16 +45,16 @@ def set_setting(
 ) -> None:
     """Insert or update a setting."""
 
-    if not key.strip():
+    set_settings({key: value}, db_path=db_path)
+
+
+def set_settings(values: dict, db_path=None) -> None:
+    """Commit a group of related settings in a single transaction."""
+    if any(not key.strip() for key in values):
         raise ValueError("Setting key cannot be empty.")
-
-    serialized_value = json.dumps(
-        value,
-        ensure_ascii=False,
-    )
-
+    rows = [(key, json.dumps(value, ensure_ascii=False)) for key, value in values.items()]
     with database_connection(db_path) as connection:
-        connection.execute(
+        connection.executemany(
             """
             INSERT INTO app_settings (
                 setting_key,
@@ -66,7 +67,7 @@ def set_setting(
                 setting_value = excluded.setting_value,
                 updated_at = CURRENT_TIMESTAMP
             """,
-            (key, serialized_value),
+            rows,
         )
 
 

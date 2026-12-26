@@ -1,6 +1,7 @@
-
 from pathlib import Path
+from uuid import UUID, uuid4
 
+from config import DATA_DIR
 from database.repositories.embedding_repo import save_embeddings
 from database.repositories.knowledge_repo import (
     count_knowledge_sources,
@@ -12,6 +13,7 @@ from database.repositories.knowledge_repo import (
     save_knowledge_chunks,
     update_knowledge_source_status,
 )
+from knowledge.document_loader import validate_file_size
 from knowledge.embedding_service import EmbeddingService
 from knowledge.processor import KnowledgeProcessor
 
@@ -28,6 +30,35 @@ class KnowledgeManager:
         self.processor = processor or KnowledgeProcessor()
         self.embedding_service = embedding_service or EmbeddingService()
         self.db_path = db_path
+
+    def add_upload(self, name, data, category=None):
+        validate_file_size(len(data))
+        filename = Path(name.replace("\\", "/")).name
+        if filename in {"", ".", ".."}:
+            raise ValueError("Invalid file name.")
+        folder = DATA_DIR / "knowledge_uploads" / uuid4().hex
+        folder.mkdir(parents=True)
+        path = folder / filename
+        try:
+            path.write_bytes(data)
+            return self.add_file(path, category)
+        except Exception:
+            self._remove_upload(path)
+            raise
+
+    @staticmethod
+    def _remove_upload(path):
+        root = (DATA_DIR / "knowledge_uploads").resolve()
+        if path.parent.parent.resolve() != root or path.parent.is_symlink():
+            return
+        try:
+            if UUID(path.parent.name).hex != path.parent.name:
+                return
+        except ValueError:
+            return
+        path.unlink(missing_ok=True)
+        if path.parent.exists() and not any(path.parent.iterdir()):
+            path.parent.rmdir()
 
     def add_file(
         self,
@@ -139,6 +170,9 @@ class KnowledgeManager:
     def delete_source(self, source_id: int) -> bool:
         """Delete a source and its chunks."""
 
+        source = self.get_source(source_id)
+        if source and source.get("file_path"):
+            self._remove_upload(Path(source["file_path"]))
         return delete_knowledge_source(
             source_id,
             db_path=self.db_path,

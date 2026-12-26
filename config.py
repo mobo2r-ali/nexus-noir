@@ -22,7 +22,7 @@ OLLAMA_MODEL = os.getenv(
 OLLAMA_CHAT_ENDPOINT = f"{OLLAMA_BASE_URL}/api/chat"
 OLLAMA_GENERATE_ENDPOINT = f"{OLLAMA_BASE_URL}/api/generate"
 
-OLLAMA_TIMEOUT = 120
+OLLAMA_TIMEOUT = 300
 OLLAMA_KEEP_ALIVE = "5m"
 
 
@@ -38,7 +38,8 @@ DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful personal learning AI assistant. "
     "Help the user learn programming, artificial intelligence, "
     "data science, and related technical subjects. "
-    "Explain concepts clearly and provide practical examples."
+    "Be concise and precise. Follow the requested format and length. "
+    "Use examples only when useful. Keep technical terms in their original form."
 )
 
 

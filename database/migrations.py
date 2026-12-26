@@ -5,6 +5,7 @@ from database.connection import database_connection
 from database.schema import (
     CREATE_EMBEDDING_INDEXES,
     CREATE_EMBEDDING_TABLE,
+    CREATE_GENERATION_METRICS_TABLE,
     CREATE_INDEXES,
     CREATE_TABLES,
     SCHEMA_VERSION,
@@ -44,6 +45,7 @@ def apply_migrations(db_path=None) -> int:
 
     with database_connection(db_path) as connection:
 
+        connection.execute("BEGIN IMMEDIATE")
         initialize_migration_table(connection)
 
         current_version = get_database_version(connection)
@@ -81,5 +83,66 @@ def apply_migrations(db_path=None) -> int:
                 VALUES (2)
                 """
             )
+
+        if current_version < 3:
+            connection.execute(CREATE_GENERATION_METRICS_TABLE)
+
+            connection.execute(
+                """
+                INSERT INTO schema_migrations (version)
+                VALUES (3)
+                """
+            )
+
+        if current_version < 4:
+            connection.execute(
+                """
+                ALTER TABLE generation_metrics
+                ADD COLUMN wall_duration_ns INTEGER NOT NULL DEFAULT 0
+                CHECK (wall_duration_ns >= 0)
+                """
+            )
+
+            connection.execute(
+                """
+                INSERT INTO schema_migrations (version)
+                VALUES (4)
+                """
+            )
+
+        if current_version < 5:
+            connection.execute(
+                """
+                ALTER TABLE generation_metrics
+                ADD COLUMN done_reason TEXT
+                """
+            )
+
+            connection.execute(
+                """
+                INSERT INTO schema_migrations (version)
+                VALUES (5)
+                """
+            )
+        if current_version < 6:
+            connection.execute("ALTER TABLE messages ADD COLUMN sources_json TEXT")
+            connection.execute("""
+                CREATE TABLE pending_suggestions (
+                    suggestion_id TEXT PRIMARY KEY,
+                    memory_type TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    importance REAL NOT NULL,
+                    source_conversation_id INTEGER REFERENCES conversations(conversation_id)
+                        ON DELETE CASCADE
+                )
+            """)
+            connection.execute("INSERT INTO schema_migrations (version) VALUES (6)")
+
+        if current_version < 7:
+            connection.execute(
+                'CREATE INDEX IF NOT EXISTS idx_messages_recent '
+                'ON messages(conversation_id, message_id)'
+            )
+            connection.execute('INSERT INTO schema_migrations (version) VALUES (7)')
 
         return get_database_version(connection)

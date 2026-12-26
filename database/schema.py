@@ -1,5 +1,5 @@
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 7
 
 CREATE_TABLES = [
     """
@@ -137,6 +137,26 @@ CREATE TABLE IF NOT EXISTS knowledge_embeddings (
     CHECK (dimensions > 0)
 )
 """
+
+CREATE_GENERATION_METRICS_TABLE = """
+CREATE TABLE IF NOT EXISTS generation_metrics (
+    metric_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model_name TEXT NOT NULL,
+    prompt_chars INTEGER NOT NULL,
+    output_chars INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    eval_duration_ns INTEGER NOT NULL,
+    total_duration_ns INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CHECK (prompt_chars >= 0),
+    CHECK (output_chars >= 0),
+    CHECK (output_tokens >= 0),
+    CHECK (eval_duration_ns >= 0),
+    CHECK (total_duration_ns >= 0)
+)
+"""
+
 
 CREATE_EMBEDDING_INDEXES = [
     """

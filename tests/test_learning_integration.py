@@ -5,10 +5,14 @@ from core.learning.detector import LearningDetector
 from core.learning.extractor import LearningExtractor
 from core.learning.learning_manager import LearningManager
 from core.ollama_client import OllamaClient
+from database.migrations import apply_migrations
+from database.repositories.memory_repo import count_memories
 
 
 @pytest.fixture
-def learning_manager():
+def learning_manager(tmp_path):
+    db_path = tmp_path / "learning.db"
+    apply_migrations(db_path)
     client = OllamaClient()
 
     extractor = LearningExtractor(
@@ -20,7 +24,7 @@ def learning_manager():
     manager = LearningManager(
         detector=LearningDetector(),
         extractor=extractor,
-        db_path=":memory:",
+        db_path=db_path,
     )
 
     yield manager
@@ -66,5 +70,5 @@ def test_real_ollama_learning_pipeline(learning_manager):
 
     assert len(pending) == len(suggestions)
 
-    # 5. Do not persist anything without user approval
-    assert learning_manager.db_path == ":memory:"
+    assert count_memories(db_path=learning_manager.db_path) == 0
+    assert LearningManager(db_path=learning_manager.db_path).get_pending() == pending

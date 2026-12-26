@@ -1,3 +1,4 @@
+import json
 
 from database.connection import database_connection
 
@@ -166,7 +167,7 @@ def list_messages_for_retrieval(
             FROM messages AS m
             INNER JOIN conversations AS c
                 ON c.conversation_id = m.conversation_id
-            WHERE m.conversation_id != ?
+            WHERE m.conversation_id != ? AND c.is_archived = 0
                 AND m.role IN ('user', 'assistant')
                 AND TRIM(m.content) != ''
             ORDER BY m.message_id DESC
@@ -176,3 +177,29 @@ def list_messages_for_retrieval(
         ).fetchall()
 
         return [dict(row) for row in rows]
+
+
+def save_turn(conversation_id, question, answer, sources, db_path=None):
+    with database_connection(db_path) as connection:
+        connection.executemany(
+            "INSERT INTO messages (conversation_id, role, content, sources_json) VALUES (?, ?, ?, ?)",
+            [
+                (conversation_id, "user", question, None),
+                (conversation_id, "assistant", answer, json.dumps(sources) if sources else None),
+            ],
+        )
+        connection.execute(
+            "UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+
+
+def recent_messages(conversation_id, limit, db_path=None):
+    if limit < 1:
+        raise ValueError("Invalid history size.")
+    with database_connection(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM messages WHERE conversation_id = ? "
+            "ORDER BY message_id DESC LIMIT ?", (conversation_id, limit)
+        ).fetchall()
+    return [dict(row) for row in reversed(rows)]

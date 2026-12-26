@@ -1,6 +1,7 @@
 
 from core.chat_engine import ChatEngine
 from core.conversation.conversation_retriever import ConversationRetriever
+from core.learning.extractor import LearningExtractor
 from core.learning.learning_manager import LearningManager
 from core.memory.memory_retriever import MemoryRetriever
 from core.ollama_client import OllamaClient
@@ -57,6 +58,7 @@ class ChatService:
 
         # Initialize conversational learning.
         learning_manager = LearningManager(
+            extractor=LearningExtractor(client=self.client),
             db_path=self.db_path,
         )
 
@@ -75,6 +77,7 @@ class ChatService:
             client=self.client,
             db_path=self.db_path,
             retriever=retriever,
+            max_context_chunks=self.settings["top_k"],
             learning_manager=learning_manager,
             memory_retriever=memory_retriever,
             conversation_retriever=conversation_retriever,
@@ -83,10 +86,11 @@ class ChatService:
     def refresh_settings(self) -> dict:
         """Reload application settings from the database."""
 
-        self.settings = get_all_settings(
-            db_path=self.db_path,
-        )
-
+        if self.chat_engine is None or get_all_settings(self.db_path) != self.settings:
+            previous = self.chat_engine
+            self.initialize()
+            if previous is not None:
+                previous.close()
         return self.settings
 
     def close(self) -> None:

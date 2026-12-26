@@ -2,6 +2,9 @@ import pytest
 
 from core.chat_engine import ChatEngine
 from database.migrations import apply_migrations
+from database.repositories.generation_metrics_repo import (
+    get_recent_generation_metrics,
+)
 
 
 class FakeOllamaClient:
@@ -32,6 +35,35 @@ class FakeOllamaClient:
         yield "Hello"
         yield " "
         yield "world"
+
+    def chat_stream_with_metrics(
+        self,
+        messages,
+        temperature=0.7,
+        max_tokens=2048,
+    ):
+        self.stream_calls.append(messages)
+
+        yield {
+            "type": "content",
+            "content": "Hello",
+        }
+        yield {
+            "type": "content",
+            "content": " ",
+        }
+        yield {
+            "type": "content",
+            "content": "world",
+        }
+        yield {
+            "type": "metrics",
+            "eval_count": 3,
+            "eval_duration": 1_000_000_000,
+            "total_duration": 1_500_000_000,
+            "prompt_eval_count": 20,
+            "done_reason": "stop",
+        }
 
     def close(self):
         self.closed = True
@@ -1065,6 +1097,49 @@ def test_send_message_stream_uses_long_term_memories(tmp_path):
     )
 
 
+def test_send_message_stream_with_metrics(engine):
+    conversation_id = engine.create_new_conversation()
+
+    events = list(
+        engine.send_message_stream_with_metrics(
+            conversation_id,
+            "Hello chatbot",
+        )
+    )
+
+    history = engine.get_history(conversation_id)
+
+    assert [event["type"] for event in events] == [
+        "content",
+        "content",
+        "content",
+        "complete",
+    ]
+
+    assert "".join(
+        event["content"]
+        for event in events
+        if event["type"] == "content"
+    ) == "Hello world"
+
+    assert len(history) == 2
+    assert history[0]["role"] == "user"
+    assert history[1]["role"] == "assistant"
+    assert history[1]["content"] == "Hello world"
+
+    metrics = get_recent_generation_metrics(
+        model_name="test-model",
+        db_path=engine.db_path,
+    )
+
+    assert len(metrics) == 1
+    assert metrics[0]["output_tokens"] == 3
+    assert metrics[0]["output_chars"] == len("Hello world")
+    assert metrics[0]["eval_duration_ns"] == 1_000_000_000
+    assert metrics[0]["total_duration_ns"] == 1_500_000_000
+    assert metrics[0]["done_reason"] == "stop"
+
+
 def test_send_message_uses_previous_conversation_context(tmp_path):
     db_path = tmp_path / "test_previous_context.db"
     apply_migrations(db_path)
@@ -1264,3 +1339,50 @@ def test_send_message_respects_previous_context_limits(tmp_path):
 
     finally:
         engine.close()
+
+
+def test_long_history_keeps_latest_question_and_reply(engine):
+    chat = engine.create_new_conversation()
+    for index in range(51):
+        engine.send_message(chat, f"question {index}")
+    context = engine.client.chat_calls[-1]
+    assert len(context) == 21
+    assert context[-1] == {"role": "user", "content": "question 50"}
+    history = engine.get_history(chat)
+    assert len(history) == 100
+    assert history[0]["content"] == "question 1"
+    assert history[-2]["content"] == "question 50"
+
+
+def test_interrupted_stream_leaves_history_untouched(engine):
+    chat = engine.create_new_conversation()
+    stream = engine.send_message_stream(chat, "Interrupted")
+    next(stream)
+    stream.close()
+    assert engine.get_history(chat) == []
+
+
+def test_stream_without_metrics_keeps_answer(engine, monkeypatch):
+    chat = engine.create_new_conversation()
+    monkeypatch.setattr(engine.client, "chat_stream_with_metrics",
+                        lambda **kwargs: iter([{"type": "content", "content": "Answer"}]))
+    events = list(engine.send_message_stream_with_metrics(chat, "Question"))
+    assert events[-1]["type"] == "complete"
+    assert engine.get_history(chat)[-1]["content"] == "Answer"
+
+
+def test_archive_is_excluded_until_restored(engine):
+    from database.repositories.conversation_repo import (
+        archive_conversation,
+        list_conversations,
+    )
+    from database.repositories.message_repo import list_messages_for_retrieval
+
+    first = engine.create_new_conversation()
+    second = engine.create_new_conversation()
+    engine.send_message(first, "History")
+    archive_conversation(first, db_path=engine.db_path)
+    assert list_messages_for_retrieval(second, db_path=engine.db_path) == []
+    assert list_conversations(archived_only=True, db_path=engine.db_path)[0]["conversation_id"] == first
+    archive_conversation(first, archived=False, db_path=engine.db_path)
+    assert len(list_messages_for_retrieval(second, db_path=engine.db_path)) == 2

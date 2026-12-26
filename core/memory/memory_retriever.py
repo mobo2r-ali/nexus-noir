@@ -2,6 +2,7 @@
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from core.dialogue import normalize_search_text
 from database.repositories.memory_repo import list_memories
 
 
@@ -93,7 +94,7 @@ class MemoryRetriever:
         ]
 
         vectorizer = TfidfVectorizer(
-            lowercase=True,
+            preprocessor=normalize_search_text,
             analyzer="word",
             ngram_range=(1, 2),
             token_pattern=r"(?u)\b\w+\b",
@@ -126,7 +127,7 @@ class MemoryRetriever:
                 + self.importance_weight * importance
             )
 
-            if final_score < min_score:
+            if similarity <= 0 or final_score < min_score:
                 continue
 
             result = dict(memory)

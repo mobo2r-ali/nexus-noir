@@ -328,6 +328,20 @@ def count_embeddings(
         ).fetchone()[0]
 
 
+def has_searchable_embeddings(model_name: str, db_path=None) -> bool:
+    with database_connection(db_path) as connection:
+        return connection.execute(
+            """
+            SELECT 1 FROM knowledge_embeddings AS e
+            JOIN knowledge_chunks AS c ON c.chunk_id = e.chunk_id
+            JOIN knowledge_sources AS s ON s.source_id = c.source_id
+            WHERE e.model_name = ? AND s.status = 'completed'
+            LIMIT 1
+            """,
+            (model_name,),
+        ).fetchone() is not None
+
+
 def get_embeddings_with_chunks(
     model_name: str,
     db_path=None,
@@ -369,7 +383,7 @@ def get_embeddings_with_chunks(
             INNER JOIN knowledge_sources AS s
                 ON s.source_id = c.source_id
 
-            WHERE e.model_name = ?
+            WHERE e.model_name = ? AND s.status = 'completed'
 
             ORDER BY e.chunk_id ASC
             """,

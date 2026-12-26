@@ -26,6 +26,22 @@ class OllamaResponseError(OllamaError):
     """Raised when Ollama returns an invalid response."""
 
 
+def _message_content(data, *, streaming=False):
+    if not isinstance(data, dict):
+        raise OllamaResponseError("Expected an Ollama response object.")
+    if data.get("error"):
+        raise OllamaResponseError(str(data["error"]))
+    if streaming and "done" in data and not isinstance(data["done"], bool):
+        raise OllamaResponseError("Invalid Ollama completion flag.")
+    message = data.get("message", {} if streaming and data.get("done") else None)
+    if not isinstance(message, dict):
+        raise OllamaResponseError("Invalid Ollama message.")
+    content = message.get("content", "" if streaming else None)
+    if not isinstance(content, str):
+        raise OllamaResponseError("Invalid Ollama message content.")
+    return content
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -80,15 +96,7 @@ class OllamaClient:
             )
             response.raise_for_status()
 
-            data = response.json()
-            content = data.get("message", {}).get("content")
-
-            if content is None:
-                raise OllamaResponseError(
-                    "Ollama response does not contain message content."
-                )
-
-            return content
+            return _message_content(response.json())
 
         except requests.Timeout as exc:
             raise OllamaConnectionError(
@@ -124,6 +132,21 @@ class OllamaClient:
     ) -> Iterator[str]:
         """Stream assistant response chunks from Ollama."""
 
+        for event in self.chat_stream_with_metrics(
+            messages, temperature=temperature, max_tokens=max_tokens, think=think
+        ):
+            if event["type"] == "content":
+                yield event["content"]
+
+    def chat_stream_with_metrics(
+        self,
+        messages: list[dict],
+        temperature: float = MODEL_TEMPERATURE,
+        max_tokens: int = MODEL_MAX_TOKENS,
+        think: bool = False,
+    ) -> Iterator[dict]:
+        """Stream response chunks and collect Ollama generation metrics."""
+
         payload = {
             "model": self.model,
             "messages": messages,
@@ -145,27 +168,39 @@ class OllamaClient:
             ) as response:
                 response.raise_for_status()
 
-                for line in response.iter_lines(decode_unicode=True):
+                for line in response.iter_lines(decode_unicode=False):
                     if not line:
                         continue
 
-                    if isinstance(line, bytes):
-                        line = line.decode("utf-8")
-
                     try:
                         data = json.loads(line)
-                    except json.JSONDecodeError as exc:
+                    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                         raise OllamaResponseError(
                             "Ollama returned an invalid streaming event."
                         ) from exc
 
-                    if data.get("error"):
-                        raise OllamaResponseError(data["error"])
-
-                    content = data.get("message", {}).get("content", "")
+                    content = _message_content(data, streaming=True)
 
                     if content:
-                        yield content
+                        yield {
+                            "type": "content",
+                            "content": content,
+                        }
+
+                    if data.get("done"):
+                        yield {
+                            "type": "metrics",
+                            "eval_count": data.get("eval_count", 0),
+                            "eval_duration": data.get("eval_duration", 0),
+                            "total_duration": data.get("total_duration", 0),
+                            "prompt_eval_count": data.get(
+                                "prompt_eval_count", 0
+                            ),
+                            "done_reason": data.get("done_reason"),
+                        }
+                        return
+
+                raise OllamaResponseError("Ollama closed the stream before completion.")
 
         except requests.Timeout as exc:
             raise OllamaConnectionError(

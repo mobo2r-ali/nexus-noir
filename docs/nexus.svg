@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 240" width="1180" height="240" role="img" aria-labelledby="title">
+  <title id="title">Nexus Noir — Local learning assistant</title>
+  <rect width="1180" height="240" fill="#0c0d0e" rx="24"/>
+  <circle cx="136" cy="120" r="70" stroke="#36383c" stroke-width="2" fill="#151618"/>
+  <path fill="#f1f0eb" d="M136 72Q139 117 184 120Q139 123 136 168Q133 123 88 120Q133 117 136 72"/>
+  <text x="248" y="132" fill="#f1f0eb" font-family="Georgia,serif" font-size="78" letter-spacing="-3">Nexus Noir</text>
+  <text x="253" y="173" fill="#b6b8be" font-family="Arial,sans-serif" font-size="17" letter-spacing="3">LOCAL LEARNING ASSISTANT</text>
+  <path d="M685 114.5v11 M692 114.5v11 M699 114.5v11 M706 115.5v9 M713 114v12 M720 112v16 M727 110v20 M734 109v22 M741 109v22 M748 111.5v17 M755 111.5v17 M762 106v28 M769 101v38 M776 98v44 M783 98v44 M790 102v36 M797 109.5v21 M804 99.5v41 M811 89.5v61 M818 82.5v75 M825 81.5v77 M832 87v66 M839 98.5v43 M846 95.5v49 M853 80v80 M860 69v102 M867 65.5v109 M874 71.5v97 M881 85.5v69 M888 98v44 M895 79v82 M902 64.5v111 M909 59v122 M916 63.5v113 M923 77v86 M930 96v48 M937 87.5v65 M944 73v94 M951 66v108 M958 68.5v103 M965 78.5v83 M972 94v52 M979 100v40 M986 88.5v63 M993 82.5v75 M1000 82.5v75 M1007 88.5v63 M1014 98.5v43 M1021 109v22 M1028 103v34 M1035 98.5v43 M1042 98v44 M1049 101v38 M1056 105.5v29 M1063 111v18 M1070 112v16 M1077 109.5v21 M1084 109v22 M1091 110v20 M1098 111.5v17 M1105 114v12 M1112 115.5v9 M1119 114.5v11" stroke="#c4f762" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

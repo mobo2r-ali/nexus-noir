@@ -69,12 +69,12 @@ def test_database_transaction_commit_and_rollback(db_path):
 
 def test_database_migrations(db_path):
     with get_connection(db_path) as connection:
-        assert get_database_version(connection) == 2
+        assert get_database_version(connection) == 7
 
-    assert apply_migrations(db_path) == 2
+    assert apply_migrations(db_path) == 7
 
     with get_connection(db_path) as connection:
-        assert get_database_version(connection) == 2
+        assert get_database_version(connection) == 7
 
         tables = {
             row["name"]
@@ -92,9 +92,20 @@ def test_database_migrations(db_path):
         "memories",
         "schema_migrations",
         "knowledge_embeddings",
+        "generation_metrics",
     }
 
     assert expected_tables.issubset(tables)
+
+    with get_connection(db_path) as connection:
+        columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(generation_metrics)"
+            ).fetchall()
+        }
+
+    assert "wall_duration_ns" in columns
 
 
 def test_conversation_crud(db_path):

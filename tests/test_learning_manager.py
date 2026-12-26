@@ -2,15 +2,9 @@
 import pytest
 
 from core.learning.learning_manager import LearningManager
-from database.connection import database_connection
+from database.migrations import apply_migrations
 from database.repositories.conversation_repo import create_conversation
 from database.repositories.memory_repo import count_memories, get_memory
-from database.schema import (
-    CREATE_EMBEDDING_INDEXES,
-    CREATE_EMBEDDING_TABLE,
-    CREATE_INDEXES,
-    CREATE_TABLES,
-)
 
 
 class FakeDetector:
@@ -49,17 +43,7 @@ class FakeExtractor:
 def make_manager(tmp_path, detector=None, extractor=None):
     db_path = tmp_path / "test.db"
 
-    with database_connection(db_path) as connection:
-        for statement in CREATE_TABLES:
-            connection.execute(statement)
-
-        connection.execute(CREATE_EMBEDDING_TABLE)
-
-        for statement in CREATE_INDEXES:
-            connection.execute(statement)
-
-        for statement in CREATE_EMBEDDING_INDEXES:
-            connection.execute(statement)
+    apply_migrations(db_path)
 
     manager = LearningManager(
         detector=detector or FakeDetector(),
@@ -329,3 +313,16 @@ def test_clear_pending_returns_zero_when_empty(tmp_path):
     manager, _ = make_manager(tmp_path)
 
     assert manager.clear_pending() == 0
+
+
+def test_pending_survives_restart_and_follows_conversation_deletion(tmp_path):
+    from database.repositories.conversation_repo import delete_conversation
+
+    manager, db_path = make_manager(tmp_path)
+    chat = create_conversation(db_path=db_path)
+    pending = manager.analyze_message("I prefer Python.", chat)
+    reopened = LearningManager(db_path=db_path)
+    assert reopened.get_pending() == pending
+    delete_conversation(chat, db_path=db_path)
+    assert reopened.confirm(pending[0]["suggestion_id"]) is None
+    assert reopened.get_pending() == []

@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 
 from database.connection import database_connection
 
@@ -8,6 +9,8 @@ def add_memory(
     importance: float = 0.5,
     source_conversation_id: int | None = None,
     db_path=None,
+    *,
+    transaction=None,
 ) -> int:
     """Add a new memory."""
 
@@ -31,7 +34,7 @@ def add_memory(
     ):
         raise ValueError("Invalid source conversation ID.")
 
-    with database_connection(db_path) as connection:
+    with (nullcontext(transaction) if transaction is not None else database_connection(db_path)) as connection:
         cursor = connection.execute(
             """
             INSERT INTO memories (

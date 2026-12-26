@@ -2,6 +2,16 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
+MAX_FILE_MIB = 20
+MAX_TEXT_CHARS = 2_000_000
+MAX_PDF_PAGES = 500
+
+
+def validate_file_size(size):
+    if size > MAX_FILE_MIB * 1024 * 1024:
+        raise DocumentLoadError(f"Document exceeds {MAX_FILE_MIB} MiB.")
+
+
 SUPPORTED_EXTENSIONS = {".txt", ".pdf"}
 
 
@@ -41,6 +51,7 @@ class DocumentLoader:
             )
 
         try:
+            validate_file_size(path.stat().st_size)
             if extension == ".txt":
                 content = self._load_txt(path)
 
@@ -60,6 +71,10 @@ class DocumentLoader:
                 f"Failed to load document: {path.name}"
             ) from exc
 
+        if len(content) > MAX_TEXT_CHARS:
+            raise DocumentLoadError(f"Document exceeds {MAX_TEXT_CHARS:,} characters.")
+        if "\x00" in content:
+            raise DocumentLoadError("Document contains binary data.")
         content = content.strip()
 
         if not content:
@@ -81,9 +96,8 @@ class DocumentLoader:
         """Read a UTF-8 text file."""
 
         try:
-            return path.read_text(
-                encoding="utf-8-sig"
-            )
+            with path.open(encoding="utf-8-sig") as source:
+                return source.read(MAX_TEXT_CHARS + 1)
 
         except UnicodeDecodeError as exc:
             raise DocumentLoadError(
@@ -101,12 +115,19 @@ class DocumentLoader:
                 f"Encrypted PDF is not supported: {path.name}"
             )
 
-        pages = []
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise DocumentLoadError(f"PDF exceeds {MAX_PDF_PAGES} pages.")
 
-        for page_number, page in enumerate(reader.pages, start=1):
+        pages = []
+        total = 0
+
+        for page in reader.pages:
             text = page.extract_text()
 
             if text and text.strip():
+                total += len(text.strip()) + (2 if pages else 0)
+                if total > MAX_TEXT_CHARS:
+                    raise DocumentLoadError(f"PDF exceeds {MAX_TEXT_CHARS:,} characters.")
                 pages.append(text.strip())
 
         return "\n\n".join(pages)

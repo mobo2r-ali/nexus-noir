@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+from database.repositories.embedding_repo import has_searchable_embeddings
 from knowledge.embedding_service import (
     DEFAULT_MODEL_NAME,
     EmbeddingService,
@@ -41,6 +42,7 @@ class Retriever:
                 "Embedding service model name does not match retriever model."
             )
 
+        self._uses_database = vector_search is None
         self.vector_search = (
             vector_search
             if vector_search is not None
@@ -95,6 +97,11 @@ class Retriever:
             similarity_threshold = self.similarity_threshold
 
         self._validate_similarity_threshold(similarity_threshold)
+
+        if self._uses_database and not has_searchable_embeddings(
+            self.model_name, self.vector_search.db_path
+        ):
+            return []
 
         query_embedding = self.embedding_service.embed_text(
             query.strip()

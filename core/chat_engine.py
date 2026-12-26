@@ -1,5 +1,10 @@
-
+import logging
+import sqlite3
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Lock
 
 from config import (
     DEFAULT_SYSTEM_PROMPT,
@@ -7,18 +12,40 @@ from config import (
     MODEL_MAX_TOKENS,
     MODEL_TEMPERATURE,
 )
+from core.dialogue import name_answer, response_language
 from core.learning.learning_manager import LearningManager
+from database.connection import DEFAULT_DB_PATH
 from database.repositories.conversation_repo import (
     create_conversation,
     get_conversation,
 )
+from database.repositories.generation_metrics_repo import (
+    add_generation_metric,
+)
 from database.repositories.message_repo import (
-    add_message,
-    list_messages,
+    recent_messages,
+    save_turn,
 )
 from database.repositories.settings_repo import get_setting
 
 from .ollama_client import OllamaClient
+
+_active_turns = set()
+_turn_lock = Lock()
+
+
+@contextmanager
+def _reserve_turn(db_path, conversation_id):
+    key = (Path(db_path or DEFAULT_DB_PATH).resolve(), conversation_id)
+    with _turn_lock:
+        if key in _active_turns:
+            raise RuntimeError("A response is already in progress in this chat. Please retry.")
+        _active_turns.add(key)
+    try:
+        yield
+    finally:
+        with _turn_lock:
+            _active_turns.remove(key)
 
 
 class ChatEngine:
@@ -110,6 +137,9 @@ class ChatEngine:
         """Analyze a user message and create pending memory suggestions."""
 
         if self.learning_manager is None:
+            return []
+
+        if get_setting("memory_enabled", default=True, db_path=self.db_path) is not True:
             return []
 
         return self.learning_manager.analyze_message(
@@ -281,7 +311,7 @@ class ChatEngine:
     ) -> list[dict]:
         """Build model context from the conversation history."""
 
-        history = list_messages(
+        history = recent_messages(
             conversation_id,
             limit=self.max_history,
             db_path=self.db_path,
@@ -352,6 +382,12 @@ class ChatEngine:
         """Build model context and return the retrieved chunks."""
 
         messages = self._build_messages(conversation_id)
+        messages = [messages[0], *messages[2:]] if len(messages) > self.max_history else messages
+        if self.system_prompt == DEFAULT_SYSTEM_PROMPT:
+            language = response_language(query)
+            if language:
+                messages[0]["content"] += f" Reply in {language} unless asked for another language."
+        messages.append({"role": "user", "content": query})
 
         # Retrieve relevant long-term memories.
         retrieved_memories = self._retrieve_memories(query)
@@ -551,54 +587,25 @@ class ChatEngine:
         temperature: float = MODEL_TEMPERATURE,
         max_tokens: int = MODEL_MAX_TOKENS,
     ) -> str:
-        """Send a message and save the assistant response."""
+        return self.send_message_with_sources(
+            conversation_id, content, temperature, max_tokens
+        )["response"]
 
-        self._get_conversation(conversation_id)
-
-        content = content.strip()
-
-        if not content:
-            raise ValueError("Message content cannot be empty.")
-
-        # Save the original user message.
-        add_message(
-            conversation_id=conversation_id,
-            role="user",
-            content=content,
-            db_path=self.db_path,
-        )
-
-        # Analyze the user message for potential memories.
-        self._analyze_learning(
-            conversation_id=conversation_id,
-            content=content,
-        )
-
-        # Build context, including optional retrieved knowledge.
-        messages, _retrieved_chunks = self._build_response_messages(
-            conversation_id,
-            content,
-        )
-
-        # Generate assistant response.
-        response = self.client.chat(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-
+    def _save_turn(self, conversation_id, content, response, chunks):
         if not response.strip():
             raise RuntimeError("The AI returned an empty response.")
+        sources = self._extract_sources(chunks)
+        save_turn(conversation_id, content, response, sources, self.db_path)
+        try:
+            self._analyze_learning(conversation_id, content)
+        except Exception:
+            logging.getLogger(__name__).exception("Memory analysis failed")
+        return sources
 
-        # Save assistant response.
-        add_message(
-            conversation_id=conversation_id,
-            role="assistant",
-            content=response,
-            db_path=self.db_path,
-        )
-
-        return response
+    def _recall_name(self, conversation_id, content):
+        if self.system_prompt != DEFAULT_SYSTEM_PROMPT:
+            return None
+        return name_answer(content, lambda: recent_messages(conversation_id, self.max_history, self.db_path))
 
     def send_message_with_sources(
         self,
@@ -609,57 +616,37 @@ class ChatEngine:
     ) -> dict:
         """Send a message and return the response with its sources."""
 
-        self._get_conversation(conversation_id)
+        with _reserve_turn(self.db_path, conversation_id):
+            self._get_conversation(conversation_id)
 
-        content = content.strip()
+            content = content.strip()
 
-        if not content:
-            raise ValueError("Message content cannot be empty.")
+            if not content:
+                raise ValueError("Message content cannot be empty.")
 
-        # Save the original user message.
-        add_message(
-            conversation_id=conversation_id,
-            role="user",
-            content=content,
-            db_path=self.db_path,
-        )
+            answer = self._recall_name(conversation_id, content)
+            if answer:
+                self._save_turn(conversation_id, content, answer, [])
+                return {"response": answer, "sources": []}
 
-        # Analyze the user message for potential memories.
-        self._analyze_learning(
-            conversation_id=conversation_id,
-            content=content,
-        )
+            messages, retrieved_chunks = self._build_response_messages(
+                conversation_id,
+                content,
+            )
 
-        # Build model context and collect retrieved chunks.
-        messages, retrieved_chunks = self._build_response_messages(
-            conversation_id,
-            content,
-        )
+            # Generate assistant response.
+            response = self.client.chat(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
 
-        # Generate assistant response.
-        response = self.client.chat(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+            sources = self._save_turn(conversation_id, content, response, retrieved_chunks)
 
-        if not response.strip():
-            raise RuntimeError("The AI returned an empty response.")
-
-        # Save assistant response.
-        add_message(
-            conversation_id=conversation_id,
-            role="assistant",
-            content=response,
-            db_path=self.db_path,
-        )
-
-        sources = self._extract_sources(retrieved_chunks)
-
-        return {
-            "response": response,
-            "sources": sources,
-        }
+            return {
+                "response": response,
+                "sources": sources,
+            }
 
     def send_message_stream(
         self,
@@ -670,55 +657,120 @@ class ChatEngine:
     ) -> Iterator[str]:
         """Stream the assistant response and save it after completion."""
 
-        self._get_conversation(conversation_id)
+        with _reserve_turn(self.db_path, conversation_id):
+            self._get_conversation(conversation_id)
 
-        content = content.strip()
+            content = content.strip()
 
-        if not content:
-            raise ValueError("Message content cannot be empty.")
+            if not content:
+                raise ValueError("Message content cannot be empty.")
 
-        # Save the original user message.
-        add_message(
-            conversation_id=conversation_id,
-            role="user",
-            content=content,
-            db_path=self.db_path,
-        )
+            answer = self._recall_name(conversation_id, content)
+            if answer:
+                self._save_turn(conversation_id, content, answer, [])
+                yield answer
+                return
 
-        # Analyze the user message for potential memories.
-        self._analyze_learning(
-            conversation_id=conversation_id,
-            content=content,
-        )
+            messages, retrieved_chunks = self._build_response_messages(
+                conversation_id,
+                content,
+            )
 
-        # Build context, including optional retrieved knowledge.
-        messages, _retrieved_chunks = self._build_response_messages(
-            conversation_id,
-            content,
-        )
+            response_chunks = []
 
-        response_chunks = []
+            for chunk in self.client.chat_stream(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ):
+                response_chunks.append(chunk)
+                yield chunk
 
-        for chunk in self.client.chat_stream(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        ):
-            response_chunks.append(chunk)
-            yield chunk
+            full_response = "".join(response_chunks)
 
-        full_response = "".join(response_chunks)
+            self._save_turn(conversation_id, content, full_response, retrieved_chunks)
 
-        if not full_response.strip():
-            raise RuntimeError("The AI returned an empty response.")
+    def send_message_stream_with_metrics(
+        self,
+        conversation_id: int,
+        content: str,
+        temperature: float = MODEL_TEMPERATURE,
+        max_tokens: int = MODEL_MAX_TOKENS,
+    ) -> Iterator[dict]:
+        """Stream the assistant response and return generation metrics."""
 
-        # Save the complete assistant response.
-        add_message(
-            conversation_id=conversation_id,
-            role="assistant",
-            content=full_response,
-            db_path=self.db_path,
-        )
+        with _reserve_turn(self.db_path, conversation_id):
+            self._get_conversation(conversation_id)
+
+            content = content.strip()
+
+            if not content:
+                raise ValueError("Message content cannot be empty.")
+
+            answer = self._recall_name(conversation_id, content)
+            if answer:
+                self._save_turn(conversation_id, content, answer, [])
+                yield {"type": "content", "content": answer}
+                yield {"type": "complete", "metrics": {}, "sources": [], "output_chars": len(answer)}
+                return
+
+            messages, retrieved_chunks = self._build_response_messages(
+                conversation_id,
+                content,
+            )
+
+            response_chunks = []
+            metrics = None
+            start_time = time.perf_counter_ns()
+
+            for event in self.client.chat_stream_with_metrics(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ):
+                if event["type"] == "content":
+                    chunk = event["content"]
+                    response_chunks.append(chunk)
+
+                    yield {
+                        "type": "content",
+                        "content": chunk,
+                    }
+
+                elif event["type"] == "metrics":
+                    metrics = event
+
+            wall_duration_ns = time.perf_counter_ns() - start_time
+
+            full_response = "".join(response_chunks)
+
+            sources = self._save_turn(conversation_id, content, full_response, retrieved_chunks)
+
+            if metrics:
+                try:
+                    add_generation_metric(
+                        model_name=self.client.model,
+                        wall_duration_ns=wall_duration_ns,
+                        prompt_chars=sum(
+                            len(message.get("content", ""))
+                            for message in messages
+                        ),
+                        output_chars=len(full_response),
+                        output_tokens=metrics["eval_count"],
+                        eval_duration_ns=metrics["eval_duration"],
+                        total_duration_ns=metrics["total_duration"],
+                        done_reason=metrics.get("done_reason"),
+                        db_path=self.db_path,
+                    )
+                except (sqlite3.Error, ValueError, TypeError, KeyError):
+                    logging.getLogger(__name__).exception("Could not record generation metrics")
+
+            yield {
+                "type": "complete",
+                "metrics": metrics or {},
+                "sources": sources,
+                "output_chars": len(full_response),
+            }
 
     def get_history(
         self,
@@ -729,7 +781,7 @@ class ChatEngine:
 
         self._get_conversation(conversation_id)
 
-        return list_messages(
+        return recent_messages(
             conversation_id,
             limit=limit,
             db_path=self.db_path,

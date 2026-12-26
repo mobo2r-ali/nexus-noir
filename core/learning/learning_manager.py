@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from core.learning.detector import LearningDetector
 from core.learning.extractor import LearningExtractor
+from database.connection import database_connection
 from database.repositories.memory_repo import add_memory
 
 
@@ -18,7 +19,6 @@ class LearningManager:
         self.detector = detector or LearningDetector()
         self.extractor = extractor or LearningExtractor()
         self.db_path = db_path
-        self._pending = {}
 
     def analyze_message(
         self,
@@ -89,9 +89,17 @@ class LearningManager:
                 "source_conversation_id": conversation_id,
             }
 
-            self._pending[suggestion_id] = suggestion
+
             suggestions.append(suggestion.copy())
 
+        if suggestions:
+            with database_connection(self.db_path) as connection:
+                connection.executemany(
+                    "INSERT INTO pending_suggestions "
+                    "(suggestion_id, memory_type, content, importance, source_conversation_id) "
+                    "VALUES (:suggestion_id, :memory_type, :content, :importance, :source_conversation_id)",
+                    suggestions,
+                )
         return suggestions
 
     def get_pending(
@@ -100,52 +108,44 @@ class LearningManager:
     ) -> list[dict]:
         """Return pending suggestions, optionally filtered by ID."""
 
+        query = "SELECT * FROM pending_suggestions"
+        params = ()
         if suggestion_id is not None:
-            if not isinstance(suggestion_id, str) or not suggestion_id:
-                raise ValueError("Invalid suggestion ID.")
+            self._validate_id(suggestion_id)
+            query += " WHERE suggestion_id = ?"
+            params = (suggestion_id,)
+        with database_connection(self.db_path) as connection:
+            return [dict(row) for row in connection.execute(query + " ORDER BY rowid", params)]
 
-            suggestion = self._pending.get(suggestion_id)
-            return [suggestion.copy()] if suggestion else []
-
-        return [
-            suggestion.copy()
-            for suggestion in self._pending.values()
-        ]
+    @staticmethod
+    def _validate_id(suggestion_id):
+        if not isinstance(suggestion_id, str) or not suggestion_id:
+            raise ValueError("Invalid suggestion ID.")
 
     def confirm(self, suggestion_id: str) -> int | None:
-        """Persist one suggestion after explicit user approval."""
-
-        if not isinstance(suggestion_id, str) or not suggestion_id:
-            raise ValueError("Invalid suggestion ID.")
-
-        suggestion = self._pending.get(suggestion_id)
-
-        if suggestion is None:
-            return None
-
-        memory_id = add_memory(
-            memory_type=suggestion["memory_type"],
-            content=suggestion["content"],
-            importance=suggestion["importance"],
-            source_conversation_id=suggestion["source_conversation_id"],
-            db_path=self.db_path,
-        )
-
-        del self._pending[suggestion_id]
-
-        return memory_id
+        self._validate_id(suggestion_id)
+        with database_connection(self.db_path) as connection:
+            suggestion = connection.execute(
+                "DELETE FROM pending_suggestions WHERE suggestion_id = ? RETURNING *",
+                (suggestion_id,),
+            ).fetchone()
+            if suggestion is None:
+                return None
+            return add_memory(
+                memory_type=suggestion["memory_type"],
+                content=suggestion["content"],
+                importance=suggestion["importance"],
+                source_conversation_id=suggestion["source_conversation_id"],
+                transaction=connection,
+            )
 
     def reject(self, suggestion_id: str) -> bool:
-        """Discard a pending suggestion without saving it."""
-
-        if not isinstance(suggestion_id, str) or not suggestion_id:
-            raise ValueError("Invalid suggestion ID.")
-
-        return self._pending.pop(suggestion_id, None) is not None
+        self._validate_id(suggestion_id)
+        with database_connection(self.db_path) as connection:
+            return connection.execute(
+                "DELETE FROM pending_suggestions WHERE suggestion_id = ?", (suggestion_id,)
+            ).rowcount > 0
 
     def clear_pending(self) -> int:
-        """Discard all pending suggestions."""
-
-        count = len(self._pending)
-        self._pending.clear()
-        return count
+        with database_connection(self.db_path) as connection:
+            return connection.execute("DELETE FROM pending_suggestions").rowcount
