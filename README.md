@@ -27,8 +27,8 @@ so future explanations suit the way you learn.
 <p dir="rtl">برای شروع، Git و Ollama رو نصب کن. در WSL مطمئن شو که Ollama از داخل لینوکس در دسترسه. اگر از قبل پروژه رو داری، به پوشهٔ پروژه برو و دو دستور اول رو رد کن.</p>
 
 ```bash
-git clone https://github.com/mobo2r-ali/my-chatbot.git
-cd my-chatbot
+git clone https://github.com/mobo2r-ali/nexus-noir.git
+cd nexus-noir
 conda activate chatbot
 python -m pip install -r requirements.txt
 ollama pull qwen3.5:0.8b
@@ -58,8 +58,8 @@ The tested setup is Python 3.15.3 on Ubuntu under WSL. The commands below use Ba
 ### 1. Get the project
 
 ```bash
-git clone https://github.com/mobo2r-ali/my-chatbot.git
-cd my-chatbot
+git clone https://github.com/mobo2r-ali/nexus-noir.git
+cd nexus-noir
 ```
 
 ### 2. Choose one Python environment
